@@ -32,12 +32,20 @@ export async function apiFetch(path, options = {}) {
     headers.set("X-CSRF-Token", csrfToken);
   }
 
-  const response = await fetch(getApiUrl(path), {
-    ...options,
-    method,
-    headers,
-    credentials: "include",
-  });
+  let response;
+  try {
+    response = await fetch(getApiUrl(path), {
+      ...options,
+      method,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to reach the TrustVault backend. Please try again in a moment.",
+      0
+    );
+  }
 
   if (response.status === 204) {
     return null;
@@ -64,10 +72,18 @@ export async function fetchDocumentBlob(documentId, mode = "view") {
       ? `/api/documents/${documentId}/download`
       : `/api/documents/${documentId}/view`;
 
-  const response = await fetch(getApiUrl(endpoint), {
-    method: "GET",
-    credentials: "include",
-  });
+  let response;
+  try {
+    response = await fetch(getApiUrl(endpoint), {
+      method: "GET",
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to reach the TrustVault backend while loading the document.",
+      0
+    );
+  }
 
   if (!response.ok) {
     let message = `Access denied (${response.status})`;

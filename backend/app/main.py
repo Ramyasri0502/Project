@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from app.config import get_settings
 from app.routers import admin, audit, auth, documents, shares
@@ -43,6 +43,15 @@ async def add_security_headers(request: Request, call_next) -> Response:
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
     return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Return JSON inside CORSMiddleware so browsers receive a clear 500 error instead of a masked CORS error.
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
+    )
 
 
 @app.get("/", tags=["health"])

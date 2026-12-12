@@ -240,3 +240,65 @@ def test_transaction_rollback_when_audit_fails(db_session, monkeypatch, client_f
     # Document must NOT be committed if audit write failed.
     docs = db_session.execute(select(Document)).scalars().all()
     assert len(docs) == 0
+
+
+def test_pdf_upload_view_download_delete_workflow(client_factory):
+    """End-to-end private PDF (<10MB) upload, listing, view, download, and delete."""
+    client = client_factory()
+    _, csrf = register_and_login(
+        client, email="pdfuser@example.com", full_name="PDF User"
+    )
+
+    upload_resp = client.post(
+        "/api/documents/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("sample.pdf", VALID_PDF, "application/pdf")},
+    )
+    assert upload_resp.status_code == 201, upload_resp.text
+    doc = upload_resp.json()
+    assert doc["original_filename"] == "sample.pdf"
+    assert "storage_path" not in doc
+
+    mine = client.get("/api/documents/mine")
+    assert mine.status_code == 200
+    assert len(mine.json()) == 1
+
+    view_resp = client.get(f"/api/documents/{doc['id']}/view")
+    assert view_resp.status_code == 200
+    assert view_resp.content == VALID_PDF
+
+    dl_resp = client.get(f"/api/documents/{doc['id']}/download")
+    assert dl_resp.status_code == 200
+    assert dl_resp.content == VALID_PDF
+
+    del_resp = client.delete(
+        f"/api/documents/{doc['id']}",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert del_resp.status_code == 204
+
+
+def test_missing_supabase_storage_config_returns_503_with_cors(
+    client_factory, monkeypatch
+):
+    """Missing Supabase storage credentials must return structured 503 with CORS headers."""
+    client = client_factory()
+    _, csrf = register_and_login(
+        client, email="supamiss@example.com", full_name="Supa Miss"
+    )
+
+    from app.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "STORAGE_BACKEND", "supabase")
+    monkeypatch.setattr(settings, "SUPABASE_URL", "")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "")
+
+    resp = client.post(
+        "/api/documents/upload",
+        headers={"X-CSRF-Token": csrf, "Origin": "http://localhost:5173"},
+        files={"file": ("sample.pdf", VALID_PDF, "application/pdf")},
+    )
+    assert resp.status_code == 503
+    assert "Private storage is not configured" in resp.json()["detail"]
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"

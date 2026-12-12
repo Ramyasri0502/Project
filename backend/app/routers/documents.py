@@ -78,7 +78,10 @@ async def upload_document(
     except Exception:
         db.rollback()
         # Clean up uploaded storage blob if the metadata/audit transaction fails.
-        storage.delete_object(validated.storage_path)
+        try:
+            storage.delete_object(validated.storage_path)
+        except Exception:
+            pass
         raise
 
     return DocumentResponse(

@@ -66,8 +66,9 @@ class SupabasePrivateStorage(PrivateStorageService):
 
     def __init__(self, url: str, service_role_key: str, bucket: str) -> None:
         if not url or not service_role_key or not bucket:
-            raise RuntimeError(
-                "SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SUPABASE_STORAGE_BUCKET must be configured"
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Private storage is not configured on the server",
             )
         self.base_url = url.rstrip("/")
         self.service_role_key = service_role_key
@@ -87,26 +88,38 @@ class SupabasePrivateStorage(PrivateStorageService):
         return f"{self.base_url}/storage/v1/object/{self.bucket}/{clean_path}"
 
     def upload_bytes(self, storage_path: str, content: bytes, mime_type: str) -> None:
-        with httpx.Client(timeout=30.0) as client:
-            resp = client.post(
-                self._object_url(storage_path),
-                headers=self._headers(
-                    {"Content-Type": mime_type, "x-upsert": "false"}
-                ),
-                content=content,
-            )
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.post(
+                    self._object_url(storage_path),
+                    headers=self._headers(
+                        {"Content-Type": mime_type, "x-upsert": "false"}
+                    ),
+                    content=content,
+                )
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not connect to private storage service",
+            ) from exc
         if resp.status_code not in (200, 201):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to store document in private storage",
+                detail=f"Private storage rejected upload (HTTP {resp.status_code}). Check bucket and service-role configuration.",
             )
 
     def download_bytes(self, storage_path: str) -> bytes:
-        with httpx.Client(timeout=30.0) as client:
-            resp = client.get(
-                self._object_url(storage_path),
-                headers=self._headers(),
-            )
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.get(
+                    self._object_url(storage_path),
+                    headers=self._headers(),
+                )
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not connect to private storage service",
+            ) from exc
         if resp.status_code == 404:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -120,11 +133,17 @@ class SupabasePrivateStorage(PrivateStorageService):
         return resp.content
 
     def delete_object(self, storage_path: str) -> None:
-        with httpx.Client(timeout=30.0) as client:
-            resp = client.delete(
-                self._object_url(storage_path),
-                headers=self._headers(),
-            )
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.delete(
+                    self._object_url(storage_path),
+                    headers=self._headers(),
+                )
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not connect to private storage service",
+            ) from exc
         if resp.status_code not in (200, 204, 404):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
