@@ -45,4 +45,14 @@ This file records significant AI-assisted implementation steps, issues caught du
 - **Prompt / Goal**: Implement React + Vite + Tailwind frontend pages and pytest G1–G5 + extended security tests.
 - **Current Status**:
   - Frontend code (`frontend/src/*`) and pytest test suite (`backend/tests/*`) have been written.
-  - Live `npm install` / `npm run build` and `pytest` against PostgreSQL have **not yet been executed** because Node.js and PostgreSQL are not yet installed on this machine.
+  - Live `pytest` execution against PostgreSQL is pending local PostgreSQL installation or a remote PostgreSQL `DATABASE_URL`.
+
+---
+
+## Entry 6: Node.js Installation & Frontend Build Verification
+- **Prompt / Goal**: Install Node.js LTS (`OpenJS.NodeJS.LTS` v26.15.0) and verify frontend dependencies and production Vite build.
+- **Issues Encountered**:
+  1. PowerShell script execution policy blocked `npm.ps1` (`PSSecurityException`). Used `npm.cmd` instead.
+  2. Running `npm.cmd install` in the network-isolated sandbox timed out; re-ran `npm.cmd install` outside the sandbox (`84` packages installed, `0` vulnerabilities), then ran `npm.cmd run build` inside the sandbox.
+- **Verification**:
+  - `npm.cmd run build` (`vite v6.4.6`) succeeded in `2.38s`, producing `dist/index.html`, `dist/assets/index-BkFQy37c.css`, and `dist/assets/index-CvCEamcQ.js`.
