@@ -1,0 +1,143 @@
+from abc import ABC, abstractmethod
+from pathlib import Path
+
+from fastapi import HTTPException, status
+import httpx
+
+from app.config import get_settings
+
+
+class PrivateStorageService(ABC):
+    """Abstract private storage backend (never exposes public URLs)."""
+
+    @abstractmethod
+    def upload_bytes(self, storage_path: str, content: bytes, mime_type: str) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def download_bytes(self, storage_path: str) -> bytes:
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_object(self, storage_path: str) -> None:
+        raise NotImplementedError
+
+
+class LocalPrivateStorage(PrivateStorageService):
+    """Private filesystem storage outside any static web root (offline dev/tests)."""
+
+    def __init__(self, root_dir: str) -> None:
+        self.root = Path(root_dir).resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _safe_resolve(self, storage_path: str) -> Path:
+        target = (self.root / storage_path).resolve()
+        try:
+            target.relative_to(self.root)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid storage path",
+            ) from exc
+        return target
+
+    def upload_bytes(self, storage_path: str, content: bytes, mime_type: str) -> None:
+        target = self._safe_resolve(storage_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    def download_bytes(self, storage_path: str) -> bytes:
+        target = self._safe_resolve(storage_path)
+        if not target.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Stored document object not found",
+            )
+        return target.read_bytes()
+
+    def delete_object(self, storage_path: str) -> None:
+        target = self._safe_resolve(storage_path)
+        if target.is_file():
+            target.unlink()
+
+
+class SupabasePrivateStorage(PrivateStorageService):
+    """Private Supabase Storage bucket client using backend-only service-role auth."""
+
+    def __init__(self, url: str, service_role_key: str, bucket: str) -> None:
+        if not url or not service_role_key or not bucket:
+            raise RuntimeError(
+                "SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SUPABASE_STORAGE_BUCKET must be configured"
+            )
+        self.base_url = url.rstrip("/")
+        self.service_role_key = service_role_key
+        self.bucket = bucket
+
+    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.service_role_key}",
+            "apikey": self.service_role_key,
+        }
+        if extra:
+            headers.update(extra)
+        return headers
+
+    def _object_url(self, storage_path: str) -> str:
+        clean_path = storage_path.lstrip("/")
+        return f"{self.base_url}/storage/v1/object/{self.bucket}/{clean_path}"
+
+    def upload_bytes(self, storage_path: str, content: bytes, mime_type: str) -> None:
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.post(
+                self._object_url(storage_path),
+                headers=self._headers(
+                    {"Content-Type": mime_type, "x-upsert": "false"}
+                ),
+                content=content,
+            )
+        if resp.status_code not in (200, 201):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to store document in private storage",
+            )
+
+    def download_bytes(self, storage_path: str) -> bytes:
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.get(
+                self._object_url(storage_path),
+                headers=self._headers(),
+            )
+        if resp.status_code == 404:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Stored document object not found",
+            )
+        if resp.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to retrieve document from private storage",
+            )
+        return resp.content
+
+    def delete_object(self, storage_path: str) -> None:
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.delete(
+                self._object_url(storage_path),
+                headers=self._headers(),
+            )
+        if resp.status_code not in (200, 204, 404):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to delete document from private storage",
+            )
+
+
+def get_storage_service() -> PrivateStorageService:
+    settings = get_settings()
+    if settings.STORAGE_BACKEND == "supabase":
+        return SupabasePrivateStorage(
+            url=settings.SUPABASE_URL,
+            service_role_key=settings.SUPABASE_SERVICE_ROLE_KEY,
+            bucket=settings.SUPABASE_STORAGE_BUCKET,
+        )
+    return LocalPrivateStorage(settings.STORAGE_LOCAL_DIR)

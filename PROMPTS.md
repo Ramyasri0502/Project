@@ -1,0 +1,48 @@
+# TrustVault – AI Assistance & Engineering Log
+
+This file records significant AI-assisted implementation steps, issues caught during development, fixes applied, and verification status.
+
+---
+
+## Entry 1: Workspace Inspection & Missing Runtime Discovery
+- **Prompt / Goal**: Inspect `d:\snovasys` and verify Python, Node.js, npm, Git, and PostgreSQL availability before implementing TrustVault.
+- **Findings**:
+  - `d:\snovasys` was initially empty (not a Git repo).
+  - Git `2.55.0.windows.2` and Python `3.13.9` (via `C:\Users\ramya\anaconda3\python.exe`) were present.
+  - `node`, `npm`, and `psql` (PostgreSQL) were not installed on the system.
+  - Initial `winget search` invoked without `--source winget --accept-source-agreements` paused on an interactive Microsoft Store terms prompt and was cancelled cleanly.
+- **Change Made**: Created a project-local Python virtual environment at `d:\snovasys\.venv`, installed all backend packages from `backend/requirements.txt`, and documented exact non-interactive `winget` commands in `README.md` for installing Node.js LTS and PostgreSQL 16.
+
+---
+
+## Entry 2: Database Schema & Immutable Audit Log Design
+- **Prompt / Goal**: Design SQLAlchemy models and Alembic migration `0001_initial_schema.py` with PostgreSQL `BEFORE UPDATE` / `BEFORE DELETE` triggers on `audit_logs`.
+- **Issue Caught During Design**:
+  - Initially considered adding foreign keys with `ON DELETE SET NULL` from `audit_logs.document_id` to `documents.id` and `audit_logs.actor_user_id` to `users.id`.
+  - **Why that would fail**: Deleting a document (or user) would cause PostgreSQL to execute `UPDATE audit_logs SET document_id = NULL`, which would immediately be blocked by our `trg_audit_logs_no_update` immutability trigger and also destroy forensic linkage!
+- **Change Made**: Stored `actor_user_id`, `document_id`, and `target_user_id` on `audit_logs` as plain indexed `UUID` columns without cascading `ON DELETE` foreign keys, preserving immutable historical records even after document deletion.
+- **Verification Status**: Migration file written; live execution against PostgreSQL awaits local PostgreSQL installation.
+
+---
+
+## Entry 3: Hash-Chain Timestamp Precision & Concurrency Serialization
+- **Prompt / Goal**: Implement `compute_audit_hash()`, `record_audit_event()`, and `verify_audit_chain()` for G5 audit integrity.
+- **Issues Prevented**:
+  1. Calling `datetime.isoformat()` without `timespec="microseconds"` omits `.000000` whenever a timestamp falls exactly on a whole second, which would cause hash mismatches when reading `TIMESTAMPTZ` back from PostgreSQL. Standardized on `.astimezone(timezone.utc).isoformat(timespec="microseconds")`.
+  2. Concurrent requests inserting into `audit_logs` could read the same `previous_hash` before committing and fork the hash chain. Added `SELECT pg_advisory_xact_lock(987654321)` inside `record_audit_event()` so concurrent audit writes serialize cleanly within their transaction.
+- **Verification Status**: Automated tests written in `backend/tests/test_security_gates.py` and `backend/tests/test_security_extended.py`; pending live PostgreSQL run.
+
+---
+
+## Entry 4: FastAPI Backend Route & App Verification
+- **Prompt / Goal**: Implement FastAPI routers (`auth`, `documents`, `shares`, `audit`, `admin`) and verify application import.
+- **Issue Encountered**: Running `python -c "from app.main import app; print([r.path for r in app.routes])"` failed with `AttributeError: '_IncludedRouter' object has no attribute 'path'` on FastAPI `0.168.0`.
+- **Change / Verification**: Inspected `app.openapi()['paths'].keys()` instead, confirming all 21 API routes (`/health`, `/api/auth/*`, `/api/documents/*`, `/api/documents/{document_id}/shares*`, `/api/audit*`, `/api/admin/*`) load cleanly with exit code `0`.
+
+---
+
+## Entry 5: Frontend Dashboard & Security Test Suite
+- **Prompt / Goal**: Implement React + Vite + Tailwind frontend pages and pytest G1–G5 + extended security tests.
+- **Current Status**:
+  - Frontend code (`frontend/src/*`) and pytest test suite (`backend/tests/*`) have been written.
+  - Live `npm install` / `npm run build` and `pytest` against PostgreSQL have **not yet been executed** because Node.js and PostgreSQL are not yet installed on this machine.
