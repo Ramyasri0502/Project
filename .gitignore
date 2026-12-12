@@ -9,10 +9,18 @@ venv/
 
 # Environment & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 backend/.env
 frontend/.env
+*.pem
+*.key
+
+# Database files & local dumps
+*.db
+*.sqlite
+*.sqlite3
+*.dump
 
 # Local private dev storage
 backend/private_storage/
