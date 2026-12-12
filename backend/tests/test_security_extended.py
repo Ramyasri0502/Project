@@ -25,7 +25,7 @@ def test_unauthenticated_access_rejected(client_factory):
 def test_expired_session_rejected(client_factory, db_session):
     client = client_factory()
     user, _ = register_and_login(
-        client, email="expired@test.local", full_name="Expired User"
+        client, email="expired@example.com", full_name="Expired User"
     )
 
     session_row = db_session.execute(
@@ -41,7 +41,7 @@ def test_expired_session_rejected(client_factory, db_session):
 def test_invalid_file_uploads_rejected(client_factory):
     client = client_factory()
     _, csrf = register_and_login(
-        client, email="uploader@test.local", full_name="Uploader"
+        client, email="uploader@example.com", full_name="Uploader"
     )
 
     # Disallowed extension
@@ -68,10 +68,22 @@ def test_invalid_file_uploads_rejected(client_factory):
     )
     assert resp_sig.status_code == 400
 
+    # Oversized file rejected (respecting configurable MAX_FILE_SIZE_BYTES)
+    from app.config import get_settings
+
+    max_size = get_settings().MAX_FILE_SIZE_BYTES
+    oversized = b"%PDF-1.4\n" + (b"A" * max_size)
+    resp_big = client.post(
+        "/api/documents/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("huge.pdf", oversized, "application/pdf")},
+    )
+    assert resp_big.status_code == 413
+
 
 def test_sql_injection_attempts_safe(client_factory):
     client = client_factory()
-    register_and_login(client, email="victim@test.local", full_name="Victim")
+    register_and_login(client, email="victim@example.com", full_name="Victim")
 
     sqli_login = client.post(
         "/api/auth/login",
@@ -81,11 +93,11 @@ def test_sql_injection_attempts_safe(client_factory):
 
     client_authed = client_factory()
     _, csrf = register_and_login(
-        client_authed, email="normal@test.local", full_name="Normal"
+        client_authed, email="normal@example.com", full_name="Normal"
     )
     resp = client_authed.get(
         "/api/auth/users/lookup",
-        params={"email": "victim@test.local' OR '1'='1"},
+        params={"email": "victim@example.com' OR '1'='1"},
     )
     assert resp.status_code == 404
 
@@ -93,7 +105,7 @@ def test_sql_injection_attempts_safe(client_factory):
 def test_csrf_protection_enforced(client_factory):
     client = client_factory()
     _, csrf = register_and_login(
-        client, email="csrf@test.local", full_name="CSRF User"
+        client, email="csrf@example.com", full_name="CSRF User"
     )
 
     # Missing CSRF header on upload
@@ -124,7 +136,7 @@ def test_privilege_escalation_and_admin_rbac(client_factory, db_session):
     reg_resp = client_user.post(
         "/api/auth/register",
         json={
-            "email": "attacker@test.local",
+            "email": "attacker@example.com",
             "full_name": "Attacker",
             "password": "Password123!",
             "role": "ADMIN",
@@ -157,9 +169,9 @@ def test_duplicate_active_share_prevented(client_factory):
     client_b = client_factory()
 
     _, csrf_a = register_and_login(
-        client_a, email="dup_a@test.local", full_name="Dup A"
+        client_a, email="dup_a@example.com", full_name="Dup A"
     )
-    register_and_login(client_b, email="dup_b@test.local", full_name="Dup B")
+    register_and_login(client_b, email="dup_b@example.com", full_name="Dup B")
 
     doc = client_a.post(
         "/api/documents/upload",
@@ -170,14 +182,14 @@ def test_duplicate_active_share_prevented(client_factory):
     first = client_a.post(
         f"/api/documents/{doc['id']}/shares",
         headers={"X-CSRF-Token": csrf_a},
-        json={"recipient_email": "dup_b@test.local", "permission": "VIEW"},
+        json={"recipient_email": "dup_b@example.com", "permission": "VIEW"},
     )
     assert first.status_code == 201
 
     second = client_a.post(
         f"/api/documents/{doc['id']}/shares",
         headers={"X-CSRF-Token": csrf_a},
-        json={"recipient_email": "dup_b@test.local", "permission": "DOWNLOAD"},
+        json={"recipient_email": "dup_b@example.com", "permission": "DOWNLOAD"},
     )
     assert second.status_code == 409
 
@@ -206,7 +218,7 @@ def test_concurrent_audit_writes_preserve_hash_chain(db_session, test_engine):
 def test_transaction_rollback_when_audit_fails(db_session, monkeypatch, client_factory):
     client = client_factory()
     _, csrf = register_and_login(
-        client, email="txfail@test.local", full_name="Tx Fail"
+        client, email="txfail@example.com", full_name="Tx Fail"
     )
 
     from app.routers import documents as docs_router

@@ -7,6 +7,9 @@ from app.routers import admin, audit, auth, documents, shares
 
 settings = get_settings()
 
+if settings.is_production and settings.SECRET_KEY.startswith("dev-only-"):
+    raise RuntimeError("SECRET_KEY must be set to a strong random value in production")
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
@@ -16,7 +19,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_ORIGIN],
+    allow_origins=[settings.FRONTEND_ORIGIN.rstrip("/")],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token"],

@@ -56,3 +56,16 @@ This file records significant AI-assisted implementation steps, issues caught du
   2. Running `npm.cmd install` in the network-isolated sandbox timed out; re-ran `npm.cmd install` outside the sandbox (`84` packages installed, `0` vulnerabilities), then ran `npm.cmd run build` inside the sandbox.
 - **Verification**:
   - `npm.cmd run build` (`vite v6.4.6`) succeeded in `2.38s`, producing `dist/index.html`, `dist/assets/index-BkFQy37c.css`, and `dist/assets/index-CvCEamcQ.js`.
+
+---
+
+## Entry 7: PostgreSQL 16 Setup, Live Migrations & Security Test Suite Execution
+- **Prompt / Goal**: Install PostgreSQL 16 (`16.16-4`), create `trustvault` and `trustvault_test` databases, apply Alembic migrations, seed demo accounts, and run the full `pytest` G1–G5 + extended security test suite.
+- **Errors Encountered & Fixes**:
+  1. Initial `pytest` run failed on 12 of 14 tests because `email-validator` rejected `.local` (`@test.local`, `@trustvault.local`) as a reserved/special-use domain (`422 Unprocessable Entity`). Updated test fixtures and assertions to use RFC 2606 `@example.com` addresses.
+  2. Added RFC 5987 UTF-8 filename encoding in `Content-Disposition` headers (`backend/app/routers/documents.py`), trailing-slash normalization on `FRONTEND_ORIGIN` CORS matching, a production `SECRET_KEY` startup guard (`backend/app/main.py`), and an oversized file upload (`413`) test case (`backend/tests/test_security_extended.py`).
+- **Tests Performed**:
+  - `alembic upgrade head` against PostgreSQL 16.16 (`trustvault`): succeeded.
+  - `python -m app.seed`: seeded demo accounts (`alice@trustvault.demo`, `bob@trustvault.demo`, `admin@trustvault.demo`).
+  - `python -m pytest -v` against PostgreSQL 16.16 (`trustvault_test`): **14 passed** in `4.79s` (covering G1–G5, unauthenticated access, expired sessions, invalid/oversized uploads, SQLi, CSRF, privilege escalation/admin RBAC, duplicate share prevention, concurrent audit writes, and transaction rollback atomicity).
+  - Live `uvicorn` smoke test on `/health`: returned `{"status":"ok","service":"TrustVault"}`.

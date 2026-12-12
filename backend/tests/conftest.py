@@ -130,7 +130,7 @@ def create_admin_and_login(
     db_session: Session,
     client: TestClient,
     *,
-    email: str = "admin@trustvault.local",
+    email: str = "admin@example.com",
     password: str = "AdminSecret123!",
 ) -> tuple[User, str]:
     admin = User(

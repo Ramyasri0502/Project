@@ -26,9 +26,9 @@ def test_g1_unauthorized_access_blocked(client_factory):
     client_b = client_factory()
 
     _, csrf_a = register_and_login(
-        client_a, email="alice@test.local", full_name="Alice Owner"
+        client_a, email="alice@example.com", full_name="Alice Owner"
     )
-    register_and_login(client_b, email="bob@test.local", full_name="Bob Intruder")
+    register_and_login(client_b, email="bob@example.com", full_name="Bob Intruder")
 
     doc = _upload_pdf(client_a, csrf_a, "confidential.pdf")
     assert "storage_path" not in doc
@@ -52,9 +52,9 @@ def test_g2_immediate_access_revocation(client_factory):
     client_b = client_factory()
 
     _, csrf_a = register_and_login(
-        client_a, email="owner@test.local", full_name="Owner A"
+        client_a, email="owner@example.com", full_name="Owner A"
     )
-    register_and_login(client_b, email="recipient@test.local", full_name="Recipient B")
+    register_and_login(client_b, email="recipient@example.com", full_name="Recipient B")
 
     doc = _upload_pdf(client_a, csrf_a, "contract.pdf")
     doc_id = doc["id"]
@@ -62,7 +62,7 @@ def test_g2_immediate_access_revocation(client_factory):
     share_resp = client_a.post(
         f"/api/documents/{doc_id}/shares",
         headers={"X-CSRF-Token": csrf_a},
-        json={"recipient_email": "recipient@test.local", "permission": "DOWNLOAD"},
+        json={"recipient_email": "recipient@example.com", "permission": "DOWNLOAD"},
     )
     assert share_resp.status_code == 201, share_resp.text
     share_id = share_resp.json()["id"]
@@ -90,9 +90,9 @@ def test_g3_permission_enforcement_view_vs_download(client_factory):
     client_b = client_factory()
 
     _, csrf_a = register_and_login(
-        client_a, email="alice3@test.local", full_name="Alice Three"
+        client_a, email="alice3@example.com", full_name="Alice Three"
     )
-    register_and_login(client_b, email="bob3@test.local", full_name="Bob Three")
+    register_and_login(client_b, email="bob3@example.com", full_name="Bob Three")
 
     doc = _upload_pdf(client_a, csrf_a, "report.pdf")
     doc_id = doc["id"]
@@ -100,7 +100,7 @@ def test_g3_permission_enforcement_view_vs_download(client_factory):
     share_resp = client_a.post(
         f"/api/documents/{doc_id}/shares",
         headers={"X-CSRF-Token": csrf_a},
-        json={"recipient_email": "bob3@test.local", "permission": "VIEW"},
+        json={"recipient_email": "bob3@example.com", "permission": "VIEW"},
     )
     assert share_resp.status_code == 201
     share_id = share_resp.json()["id"]
@@ -131,12 +131,12 @@ def test_g4_owner_only_control(client_factory):
     client_c = client_factory()
 
     _, csrf_a = register_and_login(
-        client_a, email="alice4@test.local", full_name="Alice Four"
+        client_a, email="alice4@example.com", full_name="Alice Four"
     )
     _, csrf_b = register_and_login(
-        client_b, email="bob4@test.local", full_name="Bob Four"
+        client_b, email="bob4@example.com", full_name="Bob Four"
     )
-    register_and_login(client_c, email="carol4@test.local", full_name="Carol Four")
+    register_and_login(client_c, email="carol4@example.com", full_name="Carol Four")
 
     doc = _upload_pdf(client_a, csrf_a, "ip-policy.pdf")
     doc_id = doc["id"]
@@ -144,7 +144,7 @@ def test_g4_owner_only_control(client_factory):
     share_resp = client_a.post(
         f"/api/documents/{doc_id}/shares",
         headers={"X-CSRF-Token": csrf_a},
-        json={"recipient_email": "bob4@test.local", "permission": "DOWNLOAD"},
+        json={"recipient_email": "bob4@example.com", "permission": "DOWNLOAD"},
     )
     assert share_resp.status_code == 201
     share_id = share_resp.json()["id"]
@@ -154,7 +154,7 @@ def test_g4_owner_only_control(client_factory):
         client_b.post(
             f"/api/documents/{doc_id}/shares",
             headers={"X-CSRF-Token": csrf_b},
-            json={"recipient_email": "carol4@test.local", "permission": "VIEW"},
+            json={"recipient_email": "carol4@example.com", "permission": "VIEW"},
         ).status_code
         == 403
     )
@@ -184,14 +184,14 @@ def test_g5_audit_integrity_hash_chain_and_immutability(client_factory, db_sessi
     client_b = client_factory()
 
     user_a, csrf_a = register_and_login(
-        client_a, email="alice5@test.local", full_name="Alice Five"
+        client_a, email="alice5@example.com", full_name="Alice Five"
     )
-    register_and_login(client_b, email="bob5@test.local", full_name="Bob Five")
+    register_and_login(client_b, email="bob5@example.com", full_name="Bob Five")
 
     # Explicit login to test LOGIN audit count.
     login_resp = client_a.post(
         "/api/auth/login",
-        json={"email": "alice5@test.local", "password": "StrongPass123!"},
+        json={"email": "alice5@example.com", "password": "StrongPass123!"},
     )
     assert login_resp.status_code == 200
     csrf_a = login_resp.json()["csrf_token"]
@@ -202,7 +202,7 @@ def test_g5_audit_integrity_hash_chain_and_immutability(client_factory, db_sessi
     share_resp = client_a.post(
         f"/api/documents/{doc['id']}/shares",
         headers={"X-CSRF-Token": csrf_a},
-        json={"recipient_email": "bob5@test.local", "permission": "DOWNLOAD"},
+        json={"recipient_email": "bob5@example.com", "permission": "DOWNLOAD"},
     )
     assert share_resp.status_code == 201
     share_id = share_resp.json()["id"]

@@ -1,3 +1,5 @@
+import re
+from urllib.parse import quote
 import uuid
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile, status
@@ -25,8 +27,13 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
 def _no_cache_headers(disposition: str, filename: str) -> dict[str, str]:
+    ascii_fallback = re.sub(r"[^\x20-\x7e]", "_", filename) or "document"
+    encoded_utf8 = quote(filename, safe="")
     return {
-        "Content-Disposition": f'{disposition}; filename="{filename}"',
+        "Content-Disposition": (
+            f"{disposition}; filename=\"{ascii_fallback}\"; "
+            f"filename*=UTF-8''{encoded_utf8}"
+        ),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store, no-cache, must-revalidate, private",
         "Pragma": "no-cache",
