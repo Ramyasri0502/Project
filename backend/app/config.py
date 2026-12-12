@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_STORAGE_BUCKET: str = "trustvault-private"
 
+    @field_validator("COOKIE_SAMESITE", "STORAGE_BACKEND", mode="before")
+    @classmethod
+    def normalize_lowercase_literals(cls, value: str) -> str:
+        return value.strip().lower() if isinstance(value, str) else value
+
     @field_validator("DATABASE_URL", "TEST_DATABASE_URL", mode="before")
     @classmethod
     def normalize_postgres_url(cls, value: str | None) -> str | None:

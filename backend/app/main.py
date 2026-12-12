@@ -17,9 +17,15 @@ app = FastAPI(
     redoc_url=None,
 )
 
+allowed_origins = [
+    origin.strip().rstrip("/")
+    for origin in settings.FRONTEND_ORIGIN.split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_ORIGIN.rstrip("/")],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token"],
@@ -37,6 +43,16 @@ async def add_security_headers(request: Request, call_next) -> Response:
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
     return response
+
+
+@app.get("/", tags=["health"])
+def root_status() -> dict[str, str]:
+    return {
+        "service": settings.APP_NAME,
+        "status": "ok",
+        "health": "/health",
+        "message": "TrustVault backend API is running. Use the deployed frontend app to sign in.",
+    }
 
 
 @app.get("/health", tags=["health"])
