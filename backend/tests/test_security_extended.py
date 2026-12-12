@@ -302,3 +302,30 @@ def test_missing_supabase_storage_config_returns_503_with_cors(
     assert resp.status_code == 503
     assert "Private storage is not configured" in resp.json()["detail"]
     assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_supabase_sb_secret_key_omits_bearer_authorization_header():
+    """New sb_secret_ keys must only set apikey (sending Bearer triggers 400 Invalid JWT)."""
+    from app.services.storage import SupabasePrivateStorage
+
+    secret_storage = SupabasePrivateStorage(
+        url="https://example.supabase.co/",
+        service_role_key="sb_secret_dummy_opaque_key",
+        bucket="trustvault-private",
+    )
+    headers_secret = secret_storage._headers({"Content-Type": "application/pdf"})
+    assert headers_secret["apikey"] == "sb_secret_dummy_opaque_key"
+    assert "Authorization" not in headers_secret
+    assert (
+        secret_storage._object_url("docs/abc.pdf")
+        == "https://example.supabase.co/storage/v1/object/trustvault-private/docs/abc.pdf"
+    )
+
+    legacy_storage = SupabasePrivateStorage(
+        url="https://example.supabase.co",
+        service_role_key="eyJhbGciOiJIUzI1NiJ9.dummy.sig",
+        bucket="trustvault-private",
+    )
+    headers_legacy = legacy_storage._headers()
+    assert headers_legacy["apikey"] == "eyJhbGciOiJIUzI1NiJ9.dummy.sig"
+    assert headers_legacy["Authorization"] == "Bearer eyJhbGciOiJIUzI1NiJ9.dummy.sig"

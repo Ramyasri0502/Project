@@ -1,10 +1,13 @@
 from abc import ABC, abstractmethod
+import logging
 from pathlib import Path
 
 from fastapi import HTTPException, status
 import httpx
 
 from app.config import get_settings
+
+logger = logging.getLogger("trustvault.storage")
 
 
 class PrivateStorageService(ABC):
@@ -65,20 +68,24 @@ class SupabasePrivateStorage(PrivateStorageService):
     """Private Supabase Storage bucket client using backend-only service-role auth."""
 
     def __init__(self, url: str, service_role_key: str, bucket: str) -> None:
-        if not url or not service_role_key or not bucket:
+        clean_url = url.strip().rstrip("/")
+        clean_key = service_role_key.strip()
+        clean_bucket = bucket.strip()
+        if not clean_url or not clean_key or not clean_bucket:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Private storage is not configured on the server",
             )
-        self.base_url = url.rstrip("/")
-        self.service_role_key = service_role_key
-        self.bucket = bucket
+        self.base_url = clean_url
+        self.service_role_key = clean_key
+        self.bucket = clean_bucket
 
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
-        headers = {
-            "Authorization": f"Bearer {self.service_role_key}",
-            "apikey": self.service_role_key,
-        }
+        headers: dict[str, str] = {"apikey": self.service_role_key}
+        # Legacy JWT service_role keys (eyJ...) require Bearer auth; new opaque
+        # sb_secret_ keys are not JWTs and fail with 400 Invalid JWT if sent as Bearer.
+        if not self.service_role_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.service_role_key}"
         if extra:
             headers.update(extra)
         return headers
@@ -103,6 +110,11 @@ class SupabasePrivateStorage(PrivateStorageService):
                 detail="Could not connect to private storage service",
             ) from exc
         if resp.status_code not in (200, 201):
+            logger.error(
+                "Supabase Storage upload failed: status=%s body=%s",
+                resp.status_code,
+                resp.text[:500],
+            )
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Private storage rejected upload (HTTP {resp.status_code}). Check bucket and service-role configuration.",
@@ -126,6 +138,11 @@ class SupabasePrivateStorage(PrivateStorageService):
                 detail="Stored document object not found",
             )
         if resp.status_code != 200:
+            logger.error(
+                "Supabase Storage download failed: status=%s body=%s",
+                resp.status_code,
+                resp.text[:500],
+            )
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Failed to retrieve document from private storage",
@@ -145,6 +162,11 @@ class SupabasePrivateStorage(PrivateStorageService):
                 detail="Could not connect to private storage service",
             ) from exc
         if resp.status_code not in (200, 204, 404):
+            logger.error(
+                "Supabase Storage delete failed: status=%s body=%s",
+                resp.status_code,
+                resp.text[:500],
+            )
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Failed to delete document from private storage",
